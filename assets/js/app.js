@@ -185,6 +185,7 @@
     el.btnShuffle.addEventListener('click', shuffleCahier);
     el.modalClose.addEventListener('click', closePreview);
     el.modalDownload.addEventListener('click', () => {
+      if (state.previewMode === 'question') { toggleQuestionFromPreview(); return; }
       const mode = state.previewMode;
       const isCorrige = mode === 'corrige' || mode === 'variante-corrige';
       const isVariant = mode === 'variante' || mode === 'variante-corrige';
@@ -416,6 +417,7 @@
                 ${state.searchTerm && !termInPrompt(q, state.searchTerm) ? '<span class="q-doc-hit">🔍 trouvé dans un document</span>' : ''}
               </div>
             </div>
+            ${voirBtnHtml(q)}
             <button type="button" class="q-add ${used ? 'added' : ''}" aria-label="${used ? 'Retirer la question du cahier' : 'Ajouter la question au cahier'}">${used ? '✓ Au cahier' : '+ Ajouter'}</button>
           </div>
           <div class="q-detail" ${expanded ? '' : 'hidden'}></div>
@@ -448,6 +450,10 @@
 
         const header = card.querySelector('.question-header');
         const addBtn = card.querySelector('.q-add');
+        card.querySelector('.q-voir').addEventListener('click', (e) => {
+          e.stopPropagation();
+          previewQuestion(q);
+        });
 
         const toggleExpand = () => {
           const isOpen = card.classList.toggle('open');
@@ -456,11 +462,11 @@
           header.setAttribute('aria-expanded', String(isOpen));
         };
         header.addEventListener('click', (e) => {
-          if (e.target.closest('.q-add')) return;
+          if (e.target.closest('.q-add, .q-voir')) return;
           toggleExpand();
         });
         header.addEventListener('keydown', (e) => {
-          if (e.target.closest('.q-add')) return;
+          if (e.target.closest('.q-add, .q-voir')) return;
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(); }
         });
         addBtn.addEventListener('click', (e) => {
@@ -2196,6 +2202,78 @@
     } catch (e) {
       console.warn('Simulation de pages (aperçu) ignorée :', e);
     }
+  }
+
+  // ====== APERÇU D'UNE SEULE QUESTION (catalogue) ======
+  // Vignette « Voir » sur chaque carte : une mini-page (avec la 1re image du dossier
+  // documentaire, s'il y en a une) qui ouvre la vraie page du cahier pour cette question.
+  function voirBtnHtml(q) {
+    const doc = (q.documents || []).find(d => d && d.imageUrl);
+    const pic = doc ? `<img src="${escapeHtml(doc.imageUrl)}" alt="" loading="lazy" decoding="async">` : '';
+    return `<button type="button" class="q-voir" aria-label="Voir l'aperçu de la question" title="Voir la question telle qu'elle sera dans le cahier">` +
+      `<span class="qv-page" aria-hidden="true"><i></i><i></i><i></i>${pic}</span>` +
+      `<span class="qv-label">Voir</span></button>`;
+  }
+
+  // Génère le cahier pour cette question seule (même moteur que le vrai cahier),
+  // sans toucher au cahier de l'enseignant, puis l'affiche sans la page couverture.
+  async function previewQuestion(q) {
+    const saved = state.cahier;
+    state.previewMode = 'question';
+    state.previewQuestionId = q.id;
+    showLoading('Préparation de l\'aperçu de la question…');
+    try {
+      let blob;
+      try {
+        state.cahier = [];
+        addAllPiecesForQuestion(q);
+        blob = await buildDocxBlob();
+      } finally {
+        state.cahier = saved;
+      }
+      if (el.modalTitle) el.modalTitle.textContent = 'Aperçu de la question';
+      updatePreviewAddBtn();
+      el.previewContainer.innerHTML = '';
+      el.previewOverlay.hidden = false;
+      document.body.style.overflow = 'hidden';
+      await docxPreview.renderAsync(blob, el.previewContainer, null, {
+        className: 'docx',
+        inWrapper: true,
+        ignoreWidth: false,
+        ignoreHeight: false,
+        ignoreFonts: false,
+        breakPages: true,
+        ignoreLastRenderedPageBreak: false,
+        experimental: false,
+        trimXmlDeclaration: true,
+        useBase64URL: true
+      });
+      const pages = el.previewContainer.querySelectorAll('section.docx');
+      if (pages.length > 1) pages[0].remove();   // page couverture
+      hideLoading();
+    } catch (err) {
+      hideLoading();
+      closePreview();
+      console.error('Erreur lors de l\'aperçu de la question :', err);
+      alert('Erreur lors de l\'aperçu de la question : ' + err.message);
+    }
+  }
+
+  function updatePreviewAddBtn() {
+    if (!el.modalDownload) return;
+    el.modalDownload.textContent = isQuestionUsed(state.previewQuestionId)
+      ? '✓ Au cahier (retirer)'
+      : '+ Ajouter au cahier';
+  }
+
+  function toggleQuestionFromPreview() {
+    const q = DATA.questions.find(x => x.id === state.previewQuestionId);
+    if (!q) { closePreview(); return; }
+    if (isQuestionUsed(q.id)) removeAllPiecesForQuestion(q.id);
+    else addAllPiecesForQuestion(q);
+    closePreview();
+    renderCatalog();
+    renderCahier();
   }
 
   function closePreview() {
