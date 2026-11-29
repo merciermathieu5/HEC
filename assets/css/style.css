@@ -141,6 +141,10 @@ html, body {
   border-color: var(--color-text-on-ink);
   color: #fff;
 }
+/* Bouton de dépôt de documents : placé à gauche de la console admin */
+.depot-link + .admin-link {
+  margin-left: 0;
+}
 
 /* === FRISE DES RÉALITÉS SOCIALES (navigation principale, élément signature) === */
 /* 12 segments en grille 6 × 2 : rangée 1 = Secondaire 1, rangée 2 = Secondaire 2
